@@ -128,7 +128,9 @@ func awgTurnOn(interfaceName string, tunFd int32, settings string) int32 {
 	err = device.Up()
 	if err != nil {
 		logger.Errorf("Unable to bring up device: %v", err)
-		uapiFile.Close()
+		if uapiFile != nil {
+			_ = uapiFile.Close()
+		}
 		device.Close()
 		return -1
 	}
