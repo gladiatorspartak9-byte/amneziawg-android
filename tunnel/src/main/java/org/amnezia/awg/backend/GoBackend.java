@@ -453,12 +453,13 @@ public final class GoBackend implements Backend {
             currentTunnel = tunnel;
             currentConfig = config;
 
-            final int socketFdV4 = awgGetSocketV4(currentTunnelHandle);
-            final int socketFdV6 = awgGetSocketV6(currentTunnelHandle);
             try {
-                final boolean protectedV4 = protectSocket(service, socketFdV4, "IPv4");
-                final boolean protectedV6 = protectSocket(service, socketFdV6, "IPv6");
-                if (!protectedV4 && !protectedV6)
+                boolean protectedAny = false;
+                // Retrieve and consume one duplicate at a time so a failure in
+                // the first family cannot leak the second family's descriptor.
+                protectedAny |= protectSocket(service, awgGetSocketV4(currentTunnelHandle), "IPv4");
+                protectedAny |= protectSocket(service, awgGetSocketV6(currentTunnelHandle), "IPv6");
+                if (!protectedAny)
                     throw new SocketProtectException("No UDP socket descriptor was available to protect");
             } catch (final Exception e) {
                 final int failedHandle = currentTunnelHandle;
