@@ -263,21 +263,21 @@ public final class Peer {
             // Preserve AmneziaWG's supported single-value and inclusive-range syntax,
             // but reject malformed numbers instead of passing them to the native engine.
             final String[] bounds = value.split("-", -1);
-            if (bounds.length > 2 || bounds[0].isEmpty() ||
-                    (bounds.length == 2 && bounds[1].isEmpty())) {
+            if (bounds.length > 2 || bounds[0].trim().isEmpty() ||
+                    (bounds.length == 2 && bounds[1].trim().isEmpty())) {
                 final NumberFormatException cause =
                         new NumberFormatException("Invalid PersistentKeepalive: " + value);
                 throw new BadConfigException(Section.PEER, Location.PERSISTENT_KEEPALIVE,
                         value, cause);
             }
             try {
-                final int minimum = Integer.parseInt(bounds[0]);
-                if (minimum < 0)
-                    throw new NumberFormatException("PersistentKeepalive must not be negative");
+                final int minimum = Integer.parseInt(bounds[0].trim());
+                if (minimum < 0 || minimum > 65535)
+                    throw new NumberFormatException("PersistentKeepalive is outside the supported range");
                 if (bounds.length == 2) {
-                    final int maximum = Integer.parseInt(bounds[1]);
-                    if (maximum < minimum)
-                        throw new NumberFormatException("PersistentKeepalive range is reversed");
+                    final int maximum = Integer.parseInt(bounds[1].trim());
+                    if (maximum < minimum || maximum > 65535)
+                        throw new NumberFormatException("PersistentKeepalive range is outside the supported range");
                 }
             } catch (final NumberFormatException e) {
                 throw new BadConfigException(Section.PEER, Location.PERSISTENT_KEEPALIVE,
