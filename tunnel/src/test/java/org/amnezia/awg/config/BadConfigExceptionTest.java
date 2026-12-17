@@ -86,7 +86,7 @@ public class BadConfigExceptionTest {
     @Test
     public void accepts_persistent_keepalive_range() throws Exception {
         final Peer peer = Peer.parse(Arrays.asList(
-                "PersistentKeepalive = 22-30",
+                "PersistentKeepalive = 22 - 30",
                 "PublicKey = vBN7qyUTb5lJtWYJ8LhbPio1Z4RcyBPGnqFBGn6O6Qg="
         ));
         assertEquals(Optional.of("22-30"), peer.getPersistentKeepalive());
