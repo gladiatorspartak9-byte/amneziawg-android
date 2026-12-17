@@ -173,42 +173,48 @@ func awgTurnOff(tunnelHandle int32) {
 	handle.device.Close()
 }
 
-//export awgGetSocketV4
-func awgGetSocketV4(tunnelHandle int32) int32 {
+// getSocketFD returns an owned duplicate of the requested UDP socket.
+// The handle read lock remains held until the duplicate has been created,
+// preventing awgTurnOff from closing the device during descriptor retrieval.
+func getSocketFD(tunnelHandle int32, ipv6 bool) int32 {
 	tunnelHandlesMu.RLock()
 	defer tunnelHandlesMu.RUnlock()
+
 	handle, ok := tunnelHandles[tunnelHandle]
+	if !ok || handle.device == nil {
+		return -2
+	}
+	bind, ok := handle.device.Bind().(conn.PeekLookAtSocketFd)
 	if !ok {
 		return -2
 	}
-	bind, _ := handle.device.Bind().(conn.PeekLookAtSocketFd)
-	if bind == nil {
-		return -2
+
+	var (
+		fd  int
+		err error
+	)
+	if ipv6 {
+		fd, err = bind.PeekLookAtSocketFd6()
+	} else {
+		fd, err = bind.PeekLookAtSocketFd4()
 	}
-	fd, err := bind.PeekLookAtSocketFd4()
-	if err != nil {
+	if err != nil || fd < -1 {
+		if fd >= 0 {
+			_ = unix.Close(fd)
+		}
 		return -2
 	}
 	return int32(fd)
 }
 
+//export awgGetSocketV4
+func awgGetSocketV4(tunnelHandle int32) int32 {
+	return getSocketFD(tunnelHandle, false)
+}
+
 //export awgGetSocketV6
 func awgGetSocketV6(tunnelHandle int32) int32 {
-	tunnelHandlesMu.RLock()
-	defer tunnelHandlesMu.RUnlock()
-	handle, ok := tunnelHandles[tunnelHandle]
-	if !ok {
-		return -2
-	}
-	bind, _ := handle.device.Bind().(conn.PeekLookAtSocketFd)
-	if bind == nil {
-		return -2
-	}
-	fd, err := bind.PeekLookAtSocketFd6()
-	if err != nil {
-		return -2
-	}
-	return int32(fd)
+	return getSocketFD(tunnelHandle, true)
 }
 
 //export awgGetConfig
