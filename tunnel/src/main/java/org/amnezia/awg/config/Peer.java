@@ -64,6 +64,9 @@ public final class Peer {
                     builder.parseAllowedIPs(attribute.getValue());
                     break;
                 case "endpoint":
+                    if (attribute.getValue().trim().isEmpty())
+                        throw new BadConfigException(Section.PEER, Location.TOP_LEVEL,
+                                Reason.SYNTAX_ERROR, line);
                     builder.parseEndpoint(attribute.getValue());
                     break;
                 case "persistentkeepalive":
@@ -253,7 +256,34 @@ public final class Peer {
 
         public Builder parsePersistentKeepalive(final String persistentKeepalive)
                 throws BadConfigException {
-            return setPersistentKeepalive(persistentKeepalive);
+            final String value = persistentKeepalive.trim();
+            if (value.isEmpty() || value.equalsIgnoreCase("off"))
+                return setPersistentKeepalive(value);
+
+            // Preserve AmneziaWG's supported single-value and inclusive-range syntax,
+            // but reject malformed numbers instead of passing them to the native engine.
+            final String[] bounds = value.split("-", -1);
+            if (bounds.length > 2 || bounds[0].isEmpty() ||
+                    (bounds.length == 2 && bounds[1].isEmpty())) {
+                final NumberFormatException cause =
+                        new NumberFormatException("Invalid PersistentKeepalive: " + value);
+                throw new BadConfigException(Section.PEER, Location.PERSISTENT_KEEPALIVE,
+                        value, cause);
+            }
+            try {
+                final int minimum = Integer.parseInt(bounds[0]);
+                if (minimum < 0)
+                    throw new NumberFormatException("PersistentKeepalive must not be negative");
+                if (bounds.length == 2) {
+                    final int maximum = Integer.parseInt(bounds[1]);
+                    if (maximum < minimum)
+                        throw new NumberFormatException("PersistentKeepalive range is reversed");
+                }
+            } catch (final NumberFormatException e) {
+                throw new BadConfigException(Section.PEER, Location.PERSISTENT_KEEPALIVE,
+                        value, e);
+            }
+            return setPersistentKeepalive(value);
         }
 
         public Builder parsePreSharedKey(final String preSharedKey) throws BadConfigException {
