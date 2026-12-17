@@ -273,6 +273,31 @@ public final class GoBackend implements Backend {
         }
     }
 
+    private static final class SocketProtectException extends Exception {
+        SocketProtectException(final String message) {
+            super(message);
+        }
+
+        SocketProtectException(final String message, final Throwable cause) {
+            super(message, cause);
+        }
+    }
+
+    // fd is an owned duplicate from amneziawg-go: -1 means this family has no
+    // socket, values below -1 mean descriptor retrieval failed.
+    private static boolean protectSocket(final VpnService service, final int fd, final String family)
+            throws Exception {
+        if (fd == -1)
+            return false;
+        if (fd < -1)
+            throw new SocketProtectException("Unable to obtain " + family + " UDP socket descriptor: " + fd);
+        try (final ParcelFileDescriptor duplicate = ParcelFileDescriptor.adoptFd(fd)) {
+            if (!service.protect(duplicate.getFd()))
+                throw new SocketProtectException("VpnService.protect() rejected the " + family + " UDP socket");
+        }
+        return true;
+    }
+
     /**
      * Get the version of the underlying amneziawg-go library.
      *
@@ -309,7 +334,9 @@ public final class GoBackend implements Backend {
             try {
                 setStateInternal(tunnel, config, state);
             } catch (final Exception e) {
-                if (originalTunnel != null)
+                // A failed socket-protection step must never restore the previous
+                // tunnel: the newly-created backend has already failed closed.
+                if (originalTunnel != null && !(e instanceof SocketProtectException))
                     setStateInternal(originalTunnel, originalConfig, State.UP);
                 throw e;
             }
@@ -426,8 +453,29 @@ public final class GoBackend implements Backend {
             currentTunnel = tunnel;
             currentConfig = config;
 
-            service.protect(awgGetSocketV4(currentTunnelHandle));
-            service.protect(awgGetSocketV6(currentTunnelHandle));
+            final int socketFdV4 = awgGetSocketV4(currentTunnelHandle);
+            final int socketFdV6 = awgGetSocketV6(currentTunnelHandle);
+            try {
+                final boolean protectedV4 = protectSocket(service, socketFdV4, "IPv4");
+                final boolean protectedV6 = protectSocket(service, socketFdV6, "IPv6");
+                if (!protectedV4 && !protectedV6)
+                    throw new SocketProtectException("No UDP socket descriptor was available to protect");
+            } catch (final Exception e) {
+                final int failedHandle = currentTunnelHandle;
+                stopStatusJob();
+                currentTunnel = null;
+                currentConfig = null;
+                currentTunnelHandle = -1;
+                try {
+                    awgTurnOff(failedHandle);
+                } catch (final RuntimeException cleanupError) {
+                    e.addSuppressed(cleanupError);
+                }
+                service.stopSelf();
+                if (e instanceof SocketProtectException)
+                    throw e;
+                throw new SocketProtectException("Failed to protect AmneziaWG UDP sockets", e);
+            }
 
             launchStatusJob();
         } else {
