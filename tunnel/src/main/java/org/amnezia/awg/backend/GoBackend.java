@@ -461,6 +461,12 @@ public final class GoBackend implements Backend {
                 protectedAny |= protectSocket(service, awgGetSocketV6(currentTunnelHandle), "IPv6");
                 if (!protectedAny)
                     throw new SocketProtectException("No UDP socket descriptor was available to protect");
+
+                // No receive goroutine or peer may run until every present UDP
+                // socket has been accepted by VpnService.protect().
+                final int activationResult = awgStart(currentTunnelHandle);
+                if (activationResult != 0)
+                    throw new SocketProtectException("AmneziaWG staged activation failed: " + activationResult);
             } catch (final Exception e) {
                 final int failedHandle = currentTunnelHandle;
                 stopStatusJob();
