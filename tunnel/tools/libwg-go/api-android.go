@@ -18,6 +18,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"strings"
+	"sync"
 	"unsafe"
 
 	"github.com/amnezia-vpn/amneziawg-go/v3/conn"
@@ -50,7 +51,10 @@ type TunnelHandle struct {
 	uapi   net.Listener
 }
 
-var tunnelHandles map[int32]TunnelHandle
+var (
+	tunnelHandlesMu sync.RWMutex
+	tunnelHandles   map[int32]TunnelHandle
+)
 
 func init() {
 	tunnelHandles = make(map[int32]TunnelHandle)
@@ -130,6 +134,8 @@ func awgTurnOn(interfaceName string, tunFd int32, settings string) int32 {
 	}
 	logger.Verbosef("Device started")
 
+	tunnelHandlesMu.Lock()
+	defer tunnelHandlesMu.Unlock()
 	var i int32
 	for i = 0; i < math.MaxInt32; i++ {
 		if _, exists := tunnelHandles[i]; !exists {
@@ -138,7 +144,9 @@ func awgTurnOn(interfaceName string, tunFd int32, settings string) int32 {
 	}
 	if i == math.MaxInt32 {
 		logger.Errorf("Unable to find empty handle")
-		uapiFile.Close()
+		if uapi != nil {
+			uapi.Close()
+		}
 		device.Close()
 		return -1
 	}
@@ -148,11 +156,15 @@ func awgTurnOn(interfaceName string, tunFd int32, settings string) int32 {
 
 //export awgTurnOff
 func awgTurnOff(tunnelHandle int32) {
+	tunnelHandlesMu.Lock()
 	handle, ok := tunnelHandles[tunnelHandle]
+	if ok {
+		delete(tunnelHandles, tunnelHandle)
+	}
+	tunnelHandlesMu.Unlock()
 	if !ok {
 		return
 	}
-	delete(tunnelHandles, tunnelHandle)
 	if handle.uapi != nil {
 		handle.uapi.Close()
 	}
@@ -161,40 +173,46 @@ func awgTurnOff(tunnelHandle int32) {
 
 //export awgGetSocketV4
 func awgGetSocketV4(tunnelHandle int32) int32 {
+	tunnelHandlesMu.RLock()
+	defer tunnelHandlesMu.RUnlock()
 	handle, ok := tunnelHandles[tunnelHandle]
 	if !ok {
-		return -1
+		return -2
 	}
 	bind, _ := handle.device.Bind().(conn.PeekLookAtSocketFd)
 	if bind == nil {
-		return -1
+		return -2
 	}
 	fd, err := bind.PeekLookAtSocketFd4()
 	if err != nil {
-		return -1
+		return -2
 	}
 	return int32(fd)
 }
 
 //export awgGetSocketV6
 func awgGetSocketV6(tunnelHandle int32) int32 {
+	tunnelHandlesMu.RLock()
+	defer tunnelHandlesMu.RUnlock()
 	handle, ok := tunnelHandles[tunnelHandle]
 	if !ok {
-		return -1
+		return -2
 	}
 	bind, _ := handle.device.Bind().(conn.PeekLookAtSocketFd)
 	if bind == nil {
-		return -1
+		return -2
 	}
 	fd, err := bind.PeekLookAtSocketFd6()
 	if err != nil {
-		return -1
+		return -2
 	}
 	return int32(fd)
 }
 
 //export awgGetConfig
 func awgGetConfig(tunnelHandle int32) *C.char {
+	tunnelHandlesMu.RLock()
+	defer tunnelHandlesMu.RUnlock()
 	handle, ok := tunnelHandles[tunnelHandle]
 	if !ok {
 		return nil
