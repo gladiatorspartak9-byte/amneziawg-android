@@ -7,6 +7,7 @@ public class GoBackend {
     public static native String awgGetConfig(int handle);
 
     public static native int awgGetSocketV4(int handle);
+    public static native int awgStart(int handle);
 
     public static native int awgGetSocketV6(int handle);
 
