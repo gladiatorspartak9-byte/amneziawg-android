@@ -278,12 +278,13 @@ public final class Peer {
                     final int maximum = Integer.parseInt(bounds[1].trim());
                     if (maximum < minimum || maximum > 65535)
                         throw new NumberFormatException("PersistentKeepalive range is outside the supported range");
+                    return setPersistentKeepalive(minimum + "-" + maximum);
                 }
+                return setPersistentKeepalive(String.valueOf(minimum));
             } catch (final NumberFormatException e) {
                 throw new BadConfigException(Section.PEER, Location.PERSISTENT_KEEPALIVE,
                         value, e);
             }
-            return setPersistentKeepalive(value);
         }
 
         public Builder parsePreSharedKey(final String preSharedKey) throws BadConfigException {
