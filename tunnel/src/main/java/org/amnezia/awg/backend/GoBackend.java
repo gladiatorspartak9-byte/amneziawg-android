@@ -471,6 +471,7 @@ public final class GoBackend implements Backend {
                 } catch (final RuntimeException cleanupError) {
                     e.addSuppressed(cleanupError);
                 }
+                tunnel.onStateChange(State.DOWN);
                 service.stopSelf();
                 if (e instanceof SocketProtectException)
                     throw e;
