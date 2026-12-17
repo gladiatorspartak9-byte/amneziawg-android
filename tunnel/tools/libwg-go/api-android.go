@@ -125,9 +125,9 @@ func awgTurnOn(interfaceName string, tunFd int32, settings string) int32 {
 		}
 	}
 
-	err = device.Up()
+	err = device.PrepareUp()
 	if err != nil {
-		logger.Errorf("Unable to bring up device: %v", err)
+		logger.Errorf("Unable to prepare device: %v", err)
 		if uapiFile != nil {
 			_ = uapiFile.Close()
 		}
@@ -171,6 +171,22 @@ func awgTurnOff(tunnelHandle int32) {
 		handle.uapi.Close()
 	}
 	handle.device.Close()
+}
+
+
+//export awgStart
+func awgStart(tunnelHandle int32) int32 {
+	tunnelHandlesMu.RLock()
+	defer tunnelHandlesMu.RUnlock()
+	handle, ok := tunnelHandles[tunnelHandle]
+	if !ok || handle.device == nil {
+		return -1
+	}
+	if err := handle.device.FinishUp(); err != nil {
+		handle.device.Logger().Errorf("Unable to finish prepared device: %v", err)
+		return -1
+	}
+	return 0
 }
 
 // getSocketFD returns an owned duplicate of the requested UDP socket.
