@@ -15,8 +15,10 @@ import org.junit.Test;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.fail;
@@ -79,6 +81,15 @@ public class BadConfigExceptionTest {
             e.printStackTrace();
             fail("IOException thrown during test");
         }
+    }
+
+    @Test
+    public void accepts_persistent_keepalive_range() throws Exception {
+        final Peer peer = Peer.parse(Arrays.asList(
+                "PersistentKeepalive = 22-30",
+                "PublicKey = vBN7qyUTb5lJtWYJ8LhbPio1Z4RcyBPGnqFBGn6O6Qg="
+        ));
+        assertEquals(Optional.of("22-30"), peer.getPersistentKeepalive());
     }
 
     @Test
