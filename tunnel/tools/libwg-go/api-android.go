@@ -183,7 +183,6 @@ func awgStart(tunnelHandle int32) int32 {
 		return -1
 	}
 	if err := handle.device.FinishUp(); err != nil {
-		handle.device.Logger().Errorf("Unable to finish prepared device: %v", err)
 		return -1
 	}
 	return 0
