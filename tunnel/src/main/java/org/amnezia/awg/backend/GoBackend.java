@@ -467,7 +467,7 @@ public final class GoBackend implements Backend {
                 final int activationResult = awgStart(currentTunnelHandle);
                 if (activationResult != 0)
                     throw new SocketProtectException("AmneziaWG staged activation failed: " + activationResult);
-            } catch (final Exception e) {
+            } catch (final Exception | LinkageError e) {
                 final int failedHandle = currentTunnelHandle;
                 stopStatusJob();
                 currentTunnel = null;
@@ -475,7 +475,7 @@ public final class GoBackend implements Backend {
                 currentTunnelHandle = -1;
                 try {
                     awgTurnOff(failedHandle);
-                } catch (final RuntimeException cleanupError) {
+                } catch (final RuntimeException | LinkageError cleanupError) {
                     e.addSuppressed(cleanupError);
                 }
                 tunnel.onStateChange(State.DOWN);
