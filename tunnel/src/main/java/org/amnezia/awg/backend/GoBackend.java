@@ -6,6 +6,10 @@
 package org.amnezia.awg.backend;
 
 import android.content.Context;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.Intent;
 import android.os.Build;
 import android.os.ParcelFileDescriptor;
@@ -360,7 +364,11 @@ public final class GoBackend implements Backend {
             final VpnService service;
             if (!vpnService.isDone()) {
                 Log.d(TAG, "Requesting to start VpnService");
-                context.startService(new Intent(context, VpnService.class));
+                final Intent serviceIntent = new Intent(context, VpnService.class);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                    context.startForegroundService(serviceIntent);
+                else
+                    context.startService(serviceIntent);
             }
 
             try {
@@ -571,12 +579,47 @@ public final class GoBackend implements Backend {
                     tunnel.onStateChange(State.DOWN);
                 }
             }
+            stopForeground(true);
             vpnService = vpnService.newIncompleteFuture();
             super.onDestroy();
         }
 
+        private static final String NOTIFICATION_CHANNEL_ID = "azari_vpn_status";
+        private static final int NOTIFICATION_ID = 7311;
+
+        private void showForegroundNotification() {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                final NotificationManager manager = getSystemService(NotificationManager.class);
+                if (manager != null) {
+                    final NotificationChannel channel = new NotificationChannel(
+                            NOTIFICATION_CHANNEL_ID, "AZARI VPN", NotificationManager.IMPORTANCE_LOW);
+                    channel.setDescription("Состояние активного VPN-туннеля AZARI");
+                    manager.createNotificationChannel(channel);
+                }
+            }
+            final Intent disconnectIntent = new Intent()
+                    .setClassName(getPackageName(), "com.azari.app.vpn.VpnDisconnectReceiver");
+            final int pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT |
+                    (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+            final PendingIntent disconnectAction = PendingIntent.getBroadcast(
+                    this, NOTIFICATION_ID, disconnectIntent, pendingFlags);
+            final Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    ? new Notification.Builder(this, NOTIFICATION_CHANNEL_ID)
+                    : new Notification.Builder(this);
+            final Notification notification = builder
+                    .setSmallIcon(android.R.drawable.stat_sys_warning)
+                    .setContentTitle("AZARI VPN")
+                    .setContentText("Защищённое VPN-соединение активно")
+                    .setOngoing(true)
+                    .setCategory(Notification.CATEGORY_SERVICE)
+                    .addAction(new Notification.Action.Builder(null, "Отключить", disconnectAction).build())
+                    .build();
+            startForeground(NOTIFICATION_ID, notification);
+        }
+
         @Override
         public int onStartCommand(@Nullable final Intent intent, final int flags, final int startId) {
+            showForegroundNotification();
             vpnService.complete(this);
             if (intent == null || intent.getComponent() == null || !intent.getComponent().getPackageName().equals(getPackageName())) {
                 Log.d(TAG, "Service started by Always-on VPN feature");
