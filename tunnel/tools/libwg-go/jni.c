@@ -12,6 +12,7 @@ extern int awgTurnOn(struct go_string ifname, int tun_fd, struct go_string setti
 extern void awgTurnOff(int handle);
 extern int awgGetSocketV4(int handle);
 extern int awgGetSocketV6(int handle);
+extern int awgStart(int handle);
 extern char *awgGetConfig(int handle);
 extern char *awgVersion();
 
@@ -46,6 +47,11 @@ JNIEXPORT jint JNICALL Java_org_amnezia_awg_GoBackend_awgGetSocketV4(JNIEnv *env
 JNIEXPORT jint JNICALL Java_org_amnezia_awg_GoBackend_awgGetSocketV6(JNIEnv *env, jclass c, jint handle)
 {
 	return awgGetSocketV6(handle);
+}
+
+JNIEXPORT jint JNICALL Java_org_amnezia_awg_GoBackend_awgStart(JNIEnv *env, jclass c, jint handle)
+{
+	return awgStart(handle);
 }
 
 JNIEXPORT jstring JNICALL Java_org_amnezia_awg_GoBackend_awgGetConfig(JNIEnv *env, jclass c, jint handle)
