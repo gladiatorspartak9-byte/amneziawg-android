@@ -58,7 +58,7 @@ var (
 
 func init() {
 	tunnelHandles = make(map[int32]TunnelHandle)
-	signals := make(chan os.Signal)
+	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, unix.SIGUSR2)
 	go func() {
 		buf := make([]byte, os.Getpagesize())
@@ -96,7 +96,9 @@ func awgTurnOn(interfaceName string, tunFd int32, settings string) int32 {
 
 	err = device.IpcSet(settings)
 	if err != nil {
-		unix.Close(int(tunFd))
+		// The device owns the TUN descriptor after construction; close the device
+		// rather than closing its fd behind the device's back.
+		device.Close()
 		logger.Errorf("IpcSet: %v", err)
 		return -1
 	}
@@ -128,6 +130,9 @@ func awgTurnOn(interfaceName string, tunFd int32, settings string) int32 {
 	err = device.PrepareUp()
 	if err != nil {
 		logger.Errorf("Unable to prepare device: %v", err)
+		if uapi != nil {
+			_ = uapi.Close()
+		}
 		if uapiFile != nil {
 			_ = uapiFile.Close()
 		}
