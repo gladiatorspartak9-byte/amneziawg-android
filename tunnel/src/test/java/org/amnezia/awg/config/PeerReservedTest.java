@@ -29,6 +29,28 @@ public class PeerReservedTest {
     }
 
     @Test
+    public void ordinaryPeerDoesNotAcquireReservedBytes() throws Exception {
+        final Peer peer = Peer.parse(Arrays.asList(
+                "PublicKey = " + PUBLIC_KEY
+        ));
+
+        assertTrue(!peer.getReserved().isPresent());
+        assertTrue(!peer.toAwgUserspaceString().contains("reserved="));
+        assertTrue(!peer.toAwgQuickString().contains("Reserved ="));
+    }
+
+    @Test
+    public void allZeroReservedValueIsPreservedAsAnExplicitOptionalField() throws Exception {
+        final Peer peer = Peer.parse(Arrays.asList(
+                "PublicKey = " + PUBLIC_KEY,
+                "Reserved = 0,0,0"
+        ));
+
+        assertEquals("0,0,0", peer.getReserved().orElseThrow());
+        assertTrue(peer.toAwgUserspaceString().contains("reserved=0,0,0\\n"));
+    }
+
+    @Test
     public void reservedRejectsWrongNumberOfBytes() throws Exception {
         assertInvalid("1,2");
         assertInvalid("1,2,3,4");
