@@ -47,7 +47,7 @@ public class PeerReservedTest {
         ));
 
         assertEquals("0,0,0", peer.getReserved().orElseThrow());
-        assertTrue(peer.toAwgUserspaceString().contains("reserved=0,0,0\\n"));
+        assertTrue(peer.toAwgUserspaceString().contains("reserved=0,0,0\n"));
     }
 
     @Test
