@@ -139,6 +139,11 @@ public final class Peer {
         return preSharedKey;
     }
 
+    /** Returns Cloudflare WARP's optional three-byte reserved routing tag. */
+    public Optional<String> getReserved() {
+        return reserved;
+    }
+
     /**
      * Returns the peer's public key.
      *
@@ -290,7 +295,7 @@ public final class Peer {
                     normalized.append(value);
                 }
             } catch (final NumberFormatException e) {
-                throw new BadConfigException(Section.PEER, Location.TOP_LEVEL, e);
+                throw new BadConfigException(Section.PEER, Location.TOP_LEVEL, reserved, e);
             }
             this.reserved = Optional.of(normalized.toString());
             return this;
