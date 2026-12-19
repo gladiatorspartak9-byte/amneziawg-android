@@ -96,7 +96,7 @@ func awgTurnOn(interfaceName string, tunFd int32, settings string) int32 {
 
 	err = device.IpcSet(settings)
 	if err != nil {
-		unix.Close(int(tunFd))
+		tun.Close()
 		logger.Errorf("IpcSet: %v", err)
 		return -1
 	}
@@ -128,7 +128,9 @@ func awgTurnOn(interfaceName string, tunFd int32, settings string) int32 {
 	err = device.Up()
 	if err != nil {
 		logger.Errorf("Unable to bring up device: %v", err)
-		uapiFile.Close()
+		if uapiFile != nil {
+			uapiFile.Close()
+		}
 		device.Close()
 		return -1
 	}
