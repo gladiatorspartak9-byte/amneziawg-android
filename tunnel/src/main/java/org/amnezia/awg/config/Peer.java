@@ -34,6 +34,7 @@ public final class Peer {
     private final Optional<InetEndpoint> endpoint;
     private final Optional<String> persistentKeepalive;
     private final Optional<Key> preSharedKey;
+    private final Optional<String> reserved;
     private final Key publicKey;
 
     private Peer(final Builder builder) {
@@ -42,6 +43,7 @@ public final class Peer {
         endpoint = builder.endpoint;
         persistentKeepalive = builder.persistentKeepalive;
         preSharedKey = builder.preSharedKey;
+        reserved = builder.reserved;
         publicKey = Objects.requireNonNull(builder.publicKey, "Peers must have a public key");
     }
 
@@ -75,6 +77,9 @@ public final class Peer {
                 case "publickey":
                     builder.parsePublicKey(attribute.getValue());
                     break;
+                case "reserved":
+                    builder.parseReserved(attribute.getValue());
+                    break;
                 default:
                     throw new BadConfigException(Section.PEER, Location.TOP_LEVEL,
                             Reason.UNKNOWN_ATTRIBUTE, attribute.getKey());
@@ -92,6 +97,7 @@ public final class Peer {
                 && endpoint.equals(other.endpoint)
                 && persistentKeepalive.equals(other.persistentKeepalive)
                 && preSharedKey.equals(other.preSharedKey)
+                && reserved.equals(other.reserved)
                 && publicKey.equals(other.publicKey);
     }
 
@@ -149,6 +155,7 @@ public final class Peer {
         hash = 31 * hash + endpoint.hashCode();
         hash = 31 * hash + persistentKeepalive.hashCode();
         hash = 31 * hash + preSharedKey.hashCode();
+        hash = 31 * hash + reserved.hashCode();
         hash = 31 * hash + publicKey.hashCode();
         return hash;
     }
@@ -181,6 +188,7 @@ public final class Peer {
         endpoint.ifPresent(ep -> sb.append("Endpoint = ").append(ep).append('\n'));
         persistentKeepalive.ifPresent(pk -> sb.append("PersistentKeepalive = ").append(pk).append('\n'));
         preSharedKey.ifPresent(psk -> sb.append("PreSharedKey = ").append(psk.toBase64()).append('\n'));
+        reserved.ifPresent(value -> sb.append("Reserved = ").append(value).append('\n'));
         sb.append("PublicKey = ").append(publicKey.toBase64()).append('\n');
         return sb.toString();
     }
@@ -200,6 +208,7 @@ public final class Peer {
         endpoint.flatMap(InetEndpoint::getResolved).ifPresent(ep -> sb.append("endpoint=").append(ep).append('\n'));
         persistentKeepalive.ifPresent(pk -> sb.append("persistent_keepalive_interval=").append(pk).append('\n'));
         preSharedKey.ifPresent(psk -> sb.append("preshared_key=").append(psk.toHex()).append('\n'));
+        reserved.ifPresent(value -> sb.append("reserved=").append(value).append('\n'));
         return sb.toString();
     }
 
@@ -213,6 +222,8 @@ public final class Peer {
         private Optional<String> persistentKeepalive = Optional.empty();
         // Defaults to not present.
         private Optional<Key> preSharedKey = Optional.empty();
+        // Cloudflare WARP's three reserved WireGuard header bytes, as decimal CSV.
+        private Optional<String> reserved = Optional.empty();
         // No default; must be provided before building.
         @Nullable private Key publicKey;
 
@@ -262,6 +273,27 @@ public final class Peer {
             } catch (final KeyFormatException e) {
                 throw new BadConfigException(Section.PEER, Location.PRE_SHARED_KEY, e);
             }
+        }
+
+        public Builder parseReserved(final String reserved) throws BadConfigException {
+            final String[] bytes = reserved.split(",", -1);
+            if (bytes.length != 3)
+                throw new BadConfigException(Section.PEER, Location.TOP_LEVEL,
+                        Reason.INVALID_VALUE, reserved);
+            final StringBuilder normalized = new StringBuilder();
+            try {
+                for (int i = 0; i < bytes.length; i++) {
+                    final int value = Integer.parseInt(bytes[i].trim());
+                    if (value < 0 || value > 255)
+                        throw new NumberFormatException("byte out of range");
+                    if (i > 0) normalized.append(',');
+                    normalized.append(value);
+                }
+            } catch (final NumberFormatException e) {
+                throw new BadConfigException(Section.PEER, Location.TOP_LEVEL, e);
+            }
+            this.reserved = Optional.of(normalized.toString());
+            return this;
         }
 
         public Builder parsePublicKey(final String publicKey) throws BadConfigException {
