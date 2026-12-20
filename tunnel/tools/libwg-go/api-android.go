@@ -47,8 +47,9 @@ func (l AndroidLogger) Printf(format string, args ...interface{}) {
 }
 
 type TunnelHandle struct {
-	device *device.Device
-	uapi   net.Listener
+	device   *device.Device
+	uapi     net.Listener
+	uapiFile *os.File
 }
 
 var (
@@ -105,14 +106,16 @@ func awgTurnOn(interfaceName string, tunFd int32, settings string) int32 {
 	device.DisableSomeRoamingForBrokenMobileSemantics()
 
 	var uapi net.Listener
+	var uapiFile *os.File
 
-	uapiFile, err := ipc.UAPIOpen(name)
+	uapiFile, err = ipc.UAPIOpen(name)
 	if err != nil {
 		logger.Errorf("UAPIOpen: %v", err)
 	} else {
 		uapi, err = ipc.UAPIListen(name, uapiFile)
 		if err != nil {
-			uapiFile.Close()
+			_ = uapiFile.Close()
+			uapiFile = nil
 			logger.Errorf("UAPIListen: %v", err)
 		} else {
 			go func() {
@@ -130,8 +133,11 @@ func awgTurnOn(interfaceName string, tunFd int32, settings string) int32 {
 	err = device.Up()
 	if err != nil {
 		logger.Errorf("Unable to bring up device: %v", err)
+		if uapi != nil {
+			_ = uapi.Close()
+		}
 		if uapiFile != nil {
-			uapiFile.Close()
+			_ = uapiFile.Close()
 		}
 		device.Close()
 		return -1
@@ -149,12 +155,15 @@ func awgTurnOn(interfaceName string, tunFd int32, settings string) int32 {
 	if i == math.MaxInt32 {
 		logger.Errorf("Unable to find empty handle")
 		if uapi != nil {
-			uapi.Close()
+			_ = uapi.Close()
+		}
+		if uapiFile != nil {
+			_ = uapiFile.Close()
 		}
 		device.Close()
 		return -1
 	}
-	tunnelHandles[i] = TunnelHandle{device: device, uapi: uapi}
+	tunnelHandles[i] = TunnelHandle{device: device, uapi: uapi, uapiFile: uapiFile}
 	return i
 }
 
@@ -170,7 +179,10 @@ func awgTurnOff(tunnelHandle int32) {
 		return
 	}
 	if handle.uapi != nil {
-		handle.uapi.Close()
+		_ = handle.uapi.Close()
+	}
+	if handle.uapiFile != nil {
+		_ = handle.uapiFile.Close()
 	}
 	handle.device.Close()
 }
