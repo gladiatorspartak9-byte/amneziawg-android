@@ -85,9 +85,23 @@ func awgTurnOn(interfaceName string, tunFd int32, settings string) int32 {
 		Errorf:   AndroidLogger{level: C.ANDROID_LOG_ERROR, tag: tag}.Printf,
 	}
 
+	if tunFd < 0 {
+		logger.Errorf("Invalid TUN file descriptor: %d", tunFd)
+		return -1
+	}
+	// The currently pinned Go revision does not close fd when its initial
+	// SetNonblock call fails. Preflight it here so that failure cannot leak the
+	// detached Android descriptor before the Go code wraps it in os.File.
+	if err := unix.SetNonblock(int(tunFd), true); err != nil {
+		_ = unix.Close(int(tunFd))
+		logger.Errorf("SetNonblock(TUN fd): %v", err)
+		return -1
+	}
 	tun, name, err := tun.CreateUnmonitoredTUNFromFD(int(tunFd))
 	if err != nil {
-		// CreateUnmonitoredTUNFromFD owns and closes tunFd on every error path.
+		// After the preflight succeeds, the pinned implementation wraps fd in
+		// os.File before its remaining initialization steps; that wrapper owns
+		// cleanup if a later initialization step fails.
 		logger.Errorf("CreateUnmonitoredTUNFromFD: %v", err)
 		return -1
 	}
