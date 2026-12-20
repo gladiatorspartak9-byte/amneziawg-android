@@ -51,8 +51,8 @@ public final class GoBackend implements Backend {
     @Nullable private Config currentConfig;
     @Nullable private Tunnel currentTunnel;
     private int currentTunnelHandle = -1;
-    @Nullable private Thread statusThread;
-    @Nullable private StatusCallback statusCallback;
+    @Nullable private volatile Thread statusThread;
+    @Nullable private volatile StatusCallback statusCallback;
 
     /**
      * Public constructor for GoBackend.
@@ -82,7 +82,7 @@ public final class GoBackend implements Backend {
      * @return A set of string values denoting names of running tunnels.
      */
     @Override
-    public Set<String> getRunningTunnelNames() {
+    public synchronized Set<String> getRunningTunnelNames() {
         if (currentTunnel != null) {
             final Set<String> runningTunnels = new ArraySet<>();
             runningTunnels.add(currentTunnel.getName());
@@ -98,7 +98,7 @@ public final class GoBackend implements Backend {
      * @return {@link State} associated with the given tunnel.
      */
     @Override
-    public State getState(final Tunnel tunnel) {
+    public synchronized State getState(final Tunnel tunnel) {
         return currentTunnel == tunnel ? State.UP : State.DOWN;
     }
 
@@ -109,7 +109,7 @@ public final class GoBackend implements Backend {
      * @return {@link Statistics} associated with the given tunnel.
      */
     @Override
-    public Statistics getStatistics(final Tunnel tunnel) {
+    public synchronized Statistics getStatistics(final Tunnel tunnel) {
         final Statistics stats = new Statistics();
         if (tunnel != currentTunnel || currentTunnelHandle == -1)
             return stats;
@@ -179,10 +179,16 @@ public final class GoBackend implements Backend {
      * @return Last handshake time in seconds (>=0), -1 if no handshake found, -2 on error, -3 if tunnel not active.
      */
     @Override
-    public long getLastHandshake(final Tunnel tunnel) {
-        if (tunnel != currentTunnel || currentTunnelHandle == -1)
-            return -3; // Tunnel not active
-        final String config = awgGetConfig(currentTunnelHandle);
+    public synchronized long getLastHandshake(final Tunnel tunnel) {
+        return getLastHandshake(tunnel, currentTunnelHandle);
+    }
+
+    // The native handle identifies one concrete tunnel session. Tunnel objects may be
+    // reused across reconnects, so status pollers must validate both object and handle.
+    private synchronized long getLastHandshake(final Tunnel tunnel, final int expectedHandle) {
+        if (tunnel != currentTunnel || expectedHandle < 0 || expectedHandle != currentTunnelHandle)
+            return -3; // Tunnel session is no longer active
+        final String config = awgGetConfig(expectedHandle);
         if (config == null) {
             Log.e(TAG, "Failed to get tunnel config");
             return -2;
@@ -219,9 +225,13 @@ public final class GoBackend implements Backend {
     private void launchStatusJob() {
         stopStatusJob();
         Log.d(TAG, "Launch status job");
+        // Bind this poller to the tunnel instance it was created for. A delayed old
+        // poller must never start observing a replacement tunnel after reconnect.
+        final Tunnel monitoredTunnel = currentTunnel;
+        final int monitoredHandle = currentTunnelHandle;
         statusThread = new Thread(() -> {
             while (!Thread.currentThread().isInterrupted()) {
-                final long lastHandshake = getLastHandshake(currentTunnel);
+                final long lastHandshake = getLastHandshake(monitoredTunnel, monitoredHandle);
 
                 // Check if tunnel is no longer active (race condition protection)
                 if (lastHandshake == -3L) {
@@ -244,8 +254,15 @@ public final class GoBackend implements Backend {
                 // -1 may be returned if unable to parse output (doesn't mean no connection)
                 // -2 indicates command execution error (also doesn't mean no connection)
                 if (lastHandshake > 0L) {
-                    if (statusCallback != null) {
-                        statusCallback.onStatusChanged(true);
+                    synchronized (GoBackend.this) {
+                        // Do not publish a success from an old session after disconnect/reconnect.
+                        if (Thread.currentThread().isInterrupted() ||
+                                currentTunnel != monitoredTunnel ||
+                                currentTunnelHandle != monitoredHandle)
+                            break;
+                        final StatusCallback callback = statusCallback;
+                        if (callback != null)
+                            callback.onStatusChanged(true);
                     }
                     break;
                 }
@@ -258,7 +275,9 @@ public final class GoBackend implements Backend {
                     break;
                 }
             }
-            statusThread = null;
+            // An interrupted previous poller must not clear the reference to a newer job.
+            if (statusThread == Thread.currentThread())
+                statusThread = null;
         }, "StatusJob");
         statusThread.start();
     }
@@ -319,7 +338,7 @@ public final class GoBackend implements Backend {
      * @throws Exception Exception raised while changing tunnel state.
      */
     @Override
-    public State setState(final Tunnel tunnel, State state, @Nullable final Config config) throws Exception {
+    public synchronized State setState(final Tunnel tunnel, State state, @Nullable final Config config) throws Exception {
         final State originalState = getState(tunnel);
 
         if (state == State.TOGGLE)
@@ -555,14 +574,24 @@ public final class GoBackend implements Backend {
         @Override
         public void onDestroy() {
             if (owner != null) {
-                final Tunnel tunnel = owner.currentTunnel;
-                if (tunnel != null) {
-                    if (owner.currentTunnelHandle != -1)
-                        awgTurnOff(owner.currentTunnelHandle);
+                // Serialize service teardown with every backend/native-handle operation.
+                // This also waits for an in-flight status read before closing its handle.
+                synchronized (owner) {
+                    final Tunnel tunnel = owner.currentTunnel;
+                    final int handleToClose = owner.currentTunnelHandle;
+                    owner.stopStatusJob();
                     owner.currentTunnel = null;
                     owner.currentTunnelHandle = -1;
                     owner.currentConfig = null;
-                    tunnel.onStateChange(State.DOWN);
+                    try {
+                        if (handleToClose != -1)
+                            awgTurnOff(handleToClose);
+                    } catch (final RuntimeException e) {
+                        Log.e(TAG, "Failed to stop native tunnel during service destruction", e);
+                    } finally {
+                        if (tunnel != null)
+                            tunnel.onStateChange(State.DOWN);
+                    }
                 }
             }
             vpnService = vpnService.newIncompleteFuture();
