@@ -480,6 +480,10 @@ public final class GoBackend implements Backend {
                 protectedAny |= protectSocket(service, awgGetSocketV6(currentTunnelHandle), "IPv6");
                 if (!protectedAny)
                     throw new SocketProtectException("No UDP socket descriptor was available to protect");
+                // Do not start packet processing until both socket families have
+                // been protected from routing back into this VPN.
+                if (awgFinishUp(currentTunnelHandle) != 0)
+                    throw new SocketProtectException("Unable to activate protected UDP sockets");
             } catch (final Exception e) {
                 final int failedHandle = currentTunnelHandle;
                 stopStatusJob();
