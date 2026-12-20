@@ -46,10 +46,68 @@ func (l AndroidLogger) Printf(format string, args ...interface{}) {
 	C.__android_log_write(l.level, l.tag, cstring(fmt.Sprintf(format, args...)))
 }
 
+type UAPISession struct {
+	mu          sync.Mutex
+	closed      bool
+	connections map[net.Conn]struct{}
+	handlers    sync.WaitGroup
+}
+
+func newUAPISession() *UAPISession {
+	return &UAPISession{connections: make(map[net.Conn]struct{})}
+}
+
+// serve owns every accepted connection until its IpcHandle goroutine exits.
+// Registration and shutdown share mu so Close cannot miss a connection
+// accepted concurrently with listener shutdown.
+func (s *UAPISession) serve(listener net.Listener, dev *device.Device) {
+	for {
+		conn, err := listener.Accept()
+		if err != nil {
+			return
+		}
+
+		s.mu.Lock()
+		if s.closed {
+			s.mu.Unlock()
+			_ = conn.Close()
+			return
+		}
+		s.connections[conn] = struct{}{}
+		s.handlers.Add(1)
+		s.mu.Unlock()
+
+		go func(conn net.Conn) {
+			defer s.handlers.Done()
+			defer func() {
+				s.mu.Lock()
+				delete(s.connections, conn)
+				s.mu.Unlock()
+			}()
+			dev.IpcHandle(conn)
+		}(conn)
+	}
+}
+
+// close prevents new handlers, closes all active sockets to unblock reads and
+// writes inside IpcHandle, and waits until every handler has exited.
+func (s *UAPISession) close() {
+	s.mu.Lock()
+	if !s.closed {
+		s.closed = true
+		for conn := range s.connections {
+			_ = conn.Close()
+		}
+	}
+	s.mu.Unlock()
+	s.handlers.Wait()
+}
+
 type TunnelHandle struct {
-	device   *device.Device
-	uapi     net.Listener
-	uapiFile *os.File
+	device      *device.Device
+	uapi        net.Listener
+	uapiFile    *os.File
+	uapiSession *UAPISession
 }
 
 var (
@@ -121,6 +179,7 @@ func awgTurnOn(interfaceName string, tunFd int32, settings string) int32 {
 
 	var uapi net.Listener
 	var uapiFile *os.File
+	var uapiSession *UAPISession
 
 	uapiFile, err = ipc.UAPIOpen(name)
 	if err != nil {
@@ -132,15 +191,8 @@ func awgTurnOn(interfaceName string, tunFd int32, settings string) int32 {
 			uapiFile = nil
 			logger.Errorf("UAPIListen: %v", err)
 		} else {
-			go func() {
-				for {
-					conn, err := uapi.Accept()
-					if err != nil {
-						return
-					}
-					go device.IpcHandle(conn)
-				}
-			}()
+			uapiSession = newUAPISession()
+			go uapiSession.serve(uapi, device)
 		}
 	}
 
@@ -149,6 +201,9 @@ func awgTurnOn(interfaceName string, tunFd int32, settings string) int32 {
 		logger.Errorf("Unable to bring up device: %v", err)
 		if uapi != nil {
 			_ = uapi.Close()
+		}
+		if uapiSession != nil {
+			uapiSession.close()
 		}
 		if uapiFile != nil {
 			_ = uapiFile.Close()
@@ -171,13 +226,21 @@ func awgTurnOn(interfaceName string, tunFd int32, settings string) int32 {
 		if uapi != nil {
 			_ = uapi.Close()
 		}
+		if uapiSession != nil {
+			uapiSession.close()
+		}
 		if uapiFile != nil {
 			_ = uapiFile.Close()
 		}
 		device.Close()
 		return -1
 	}
-	tunnelHandles[i] = TunnelHandle{device: device, uapi: uapi, uapiFile: uapiFile}
+	tunnelHandles[i] = TunnelHandle{
+		device:      device,
+		uapi:        uapi,
+		uapiFile:    uapiFile,
+		uapiSession: uapiSession,
+	}
 	return i
 }
 
@@ -194,6 +257,9 @@ func awgTurnOff(tunnelHandle int32) {
 	}
 	if handle.uapi != nil {
 		_ = handle.uapi.Close()
+	}
+	if handle.uapiSession != nil {
+		handle.uapiSession.close()
 	}
 	if handle.uapiFile != nil {
 		_ = handle.uapiFile.Close()
