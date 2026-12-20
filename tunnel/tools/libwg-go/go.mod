@@ -4,7 +4,7 @@ go 1.25.0
 
 require golang.org/x/sys v0.36.0
 
-replace github.com/amnezia-vpn/amneziawg-go/v3 => github.com/gladiatorspartak9-byte/amneziawg-go/v3 v3.1.20260814-0.20261219181637-1b8e093a0781
+replace github.com/amnezia-vpn/amneziawg-go/v3 => github.com/gladiatorspartak9-byte/amneziawg-go/v3 v3.0.0-20261220125007-3c68be4c0c10
 
 require (
 	github.com/amnezia-vpn/amneziawg-go/v3 v3.1.20260814
