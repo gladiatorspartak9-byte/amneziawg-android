@@ -96,7 +96,9 @@ func awgTurnOn(interfaceName string, tunFd int32, settings string) int32 {
 
 	err = device.IpcSet(settings)
 	if err != nil {
-		tun.Close()
+		// NewDevice starts its worker goroutines before the UAPI config is applied.
+		// Close the device, not only its TUN, so all queues and workers are stopped.
+		device.Close()
 		logger.Errorf("IpcSet: %v", err)
 		return -1
 	}
