@@ -49,7 +49,7 @@ $(BUILDDIR)/go-$(GO_VERSION)/.prepared: $(GRADLE_USER_HOME)/caches/golang/$(GO_T
 $(DESTDIR)/libwg-go.so: export PATH := $(BUILDDIR)/go-$(GO_VERSION)/bin/:$(PATH)
 $(DESTDIR)/libwg-go.so: $(BUILDDIR)/go-$(GO_VERSION)/.prepared go.mod
 	go mod download
-	go mod download github.com/gladiatorspartak9-byte/amneziawg-go/v3@v3.0.0-20261220155357-b46c520fc672
+	go mod download github.com/gladiatorspartak9-byte/amneziawg-go/v3@v3.0.0-20261220155704-396ab96b2e45
 	grep -E '^github.com/(amnezia-vpn|gladiatorspartak9-byte)/amneziawg-go/v3 ' go.sum || true
 	go mod verify
 	go build -tags linux -ldflags="-X github.com/amnezia-vpn/amneziawg-go/ipc.socketDirectory=/data/data/$(ANDROID_PACKAGE_NAME)/cache/amneziawg -buildid=" -v -trimpath -buildvcs=false -o "$@" -buildmode c-shared
