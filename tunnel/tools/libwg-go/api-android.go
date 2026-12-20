@@ -194,12 +194,18 @@ func awgTurnOn(interfaceName string, tunFd int32, settings string) int32 {
 	if err != nil {
 		logger.Errorf("UAPIOpen: %v", err)
 	} else {
-		uapi, err = ipc.UAPIListen(name, uapiFile)
+		// Android owns this UAPI socket's lifetime. A plain FileListener
+		// avoids the separate inotify watcher used by ipc.UAPIListen; closing
+		// this listener reliably unblocks the session's Accept loop.
+		uapi, err = net.FileListener(uapiFile)
 		if err != nil {
 			_ = uapiFile.Close()
 			uapiFile = nil
-			logger.Errorf("UAPIListen: %v", err)
+			logger.Errorf("UAPI FileListener: %v", err)
 		} else {
+			if unixListener, ok := uapi.(*net.UnixListener); ok {
+				unixListener.SetUnlinkOnClose(true)
+			}
 			uapiSession = newUAPISession()
 			go uapiSession.serve(uapi, device)
 		}
