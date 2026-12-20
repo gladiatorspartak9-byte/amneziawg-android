@@ -52,7 +52,7 @@ public final class GoBackend implements Backend {
     @Nullable private Tunnel currentTunnel;
     private int currentTunnelHandle = -1;
     @Nullable private volatile Thread statusThread;
-    @Nullable private StatusCallback statusCallback;
+    @Nullable private volatile StatusCallback statusCallback;
 
     /**
      * Public constructor for GoBackend.
@@ -180,9 +180,15 @@ public final class GoBackend implements Backend {
      */
     @Override
     public synchronized long getLastHandshake(final Tunnel tunnel) {
-        if (tunnel != currentTunnel || currentTunnelHandle == -1)
-            return -3; // Tunnel not active
-        final String config = awgGetConfig(currentTunnelHandle);
+        return getLastHandshake(tunnel, currentTunnelHandle);
+    }
+
+    // The native handle identifies one concrete tunnel session. Tunnel objects may be
+    // reused across reconnects, so status pollers must validate both object and handle.
+    private synchronized long getLastHandshake(final Tunnel tunnel, final int expectedHandle) {
+        if (tunnel != currentTunnel || expectedHandle < 0 || expectedHandle != currentTunnelHandle)
+            return -3; // Tunnel session is no longer active
+        final String config = awgGetConfig(expectedHandle);
         if (config == null) {
             Log.e(TAG, "Failed to get tunnel config");
             return -2;
@@ -222,9 +228,10 @@ public final class GoBackend implements Backend {
         // Bind this poller to the tunnel instance it was created for. A delayed old
         // poller must never start observing a replacement tunnel after reconnect.
         final Tunnel monitoredTunnel = currentTunnel;
+        final int monitoredHandle = currentTunnelHandle;
         statusThread = new Thread(() -> {
             while (!Thread.currentThread().isInterrupted()) {
-                final long lastHandshake = getLastHandshake(monitoredTunnel);
+                final long lastHandshake = getLastHandshake(monitoredTunnel, monitoredHandle);
 
                 // Check if tunnel is no longer active (race condition protection)
                 if (lastHandshake == -3L) {
@@ -247,8 +254,15 @@ public final class GoBackend implements Backend {
                 // -1 may be returned if unable to parse output (doesn't mean no connection)
                 // -2 indicates command execution error (also doesn't mean no connection)
                 if (lastHandshake > 0L) {
-                    if (statusCallback != null) {
-                        statusCallback.onStatusChanged(true);
+                    synchronized (GoBackend.this) {
+                        // Do not publish a success from an old session after disconnect/reconnect.
+                        if (Thread.currentThread().isInterrupted() ||
+                                currentTunnel != monitoredTunnel ||
+                                currentTunnelHandle != monitoredHandle)
+                            break;
+                        final StatusCallback callback = statusCallback;
+                        if (callback != null)
+                            callback.onStatusChanged(true);
                     }
                     break;
                 }
