@@ -51,16 +51,21 @@ type UAPISession struct {
 	closed      bool
 	connections map[net.Conn]struct{}
 	handlers    sync.WaitGroup
+	serveDone   chan struct{}
 }
 
 func newUAPISession() *UAPISession {
-	return &UAPISession{connections: make(map[net.Conn]struct{})}
+	return &UAPISession{
+		connections: make(map[net.Conn]struct{}),
+		serveDone:   make(chan struct{}),
+	}
 }
 
 // serve owns every accepted connection until its IpcHandle goroutine exits.
 // Registration and shutdown share mu so Close cannot miss a connection
 // accepted concurrently with listener shutdown.
 func (s *UAPISession) serve(listener net.Listener, dev *device.Device) {
+	defer close(s.serveDone)
 	for {
 		conn, err := listener.Accept()
 		if err != nil {
@@ -100,6 +105,10 @@ func (s *UAPISession) close() {
 		}
 	}
 	s.mu.Unlock()
+	// The listener is closed before close() is called. Wait for the accept
+	// loop too, so a connection accepted just before shutdown cannot outlive
+	// this session's teardown.
+	<-s.serveDone
 	s.handlers.Wait()
 }
 
