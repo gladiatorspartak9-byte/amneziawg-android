@@ -211,9 +211,9 @@ func awgTurnOn(interfaceName string, tunFd int32, settings string) int32 {
 		}
 	}
 
-	err = device.Up()
+	err = device.PrepareUp()
 	if err != nil {
-		logger.Errorf("Unable to bring up device: %v", err)
+		logger.Errorf("Unable to prepare device: %v", err)
 		if uapi != nil {
 			_ = uapi.Close()
 		}
@@ -257,6 +257,20 @@ func awgTurnOn(interfaceName string, tunFd int32, settings string) int32 {
 		uapiSession: uapiSession,
 	}
 	return i
+}
+
+//export awgFinishUp
+func awgFinishUp(tunnelHandle int32) int32 {
+	tunnelHandlesMu.RLock()
+	defer tunnelHandlesMu.RUnlock()
+	handle, ok := tunnelHandles[tunnelHandle]
+	if !ok {
+		return -2
+	}
+	if err := handle.device.FinishUp(); err != nil {
+		return -1
+	}
+	return 0
 }
 
 //export awgTurnOff
