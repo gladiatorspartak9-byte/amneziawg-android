@@ -86,7 +86,7 @@ func awgTurnOn(interfaceName string, tunFd int32, settings string) int32 {
 
 	tun, name, err := tun.CreateUnmonitoredTUNFromFD(int(tunFd))
 	if err != nil {
-		unix.Close(int(tunFd))
+		// CreateUnmonitoredTUNFromFD owns and closes tunFd on every error path.
 		logger.Errorf("CreateUnmonitoredTUNFromFD: %v", err)
 		return -1
 	}
