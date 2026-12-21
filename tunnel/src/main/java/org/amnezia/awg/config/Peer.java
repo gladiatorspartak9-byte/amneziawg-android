@@ -66,6 +66,9 @@ public final class Peer {
                     builder.parseAllowedIPs(attribute.getValue());
                     break;
                 case "endpoint":
+                    if (attribute.getValue().isEmpty())
+                        throw new BadConfigException(Section.PEER, Location.TOP_LEVEL,
+                                Reason.SYNTAX_ERROR, line);
                     builder.parseEndpoint(attribute.getValue());
                     break;
                 case "persistentkeepalive":
@@ -331,9 +334,29 @@ public final class Peer {
             final String trimmed = persistentKeepalive.trim();
             if (trimmed.isEmpty() || trimmed.equalsIgnoreCase("off")) {
                 this.persistentKeepalive = Optional.empty();
-            } else {
-                this.persistentKeepalive = Optional.of(trimmed);
+                return this;
             }
+
+            // AmneziaWG supports a numeric keepalive or a numeric range. Validate the text
+            // before storing it so malformed values cannot survive parsing and fail later
+            // in the native tunnel configuration.
+            if (!trimmed.matches("[0-9]+(?:-[0-9]+)?"))
+                throw new BadConfigException(Section.PEER, Location.PERSISTENT_KEEPALIVE,
+                        trimmed, new NumberFormatException("Invalid persistent keepalive"));
+
+            try {
+                final String[] bounds = trimmed.split("-", -1);
+                final int minimum = Integer.parseInt(bounds[0]);
+                if (bounds.length == 2) {
+                    final int maximum = Integer.parseInt(bounds[1]);
+                    if (minimum > maximum)
+                        throw new BadConfigException(Section.PEER, Location.PERSISTENT_KEEPALIVE,
+                                Reason.INVALID_VALUE, trimmed);
+                }
+            } catch (final NumberFormatException e) {
+                throw new BadConfigException(Section.PEER, Location.PERSISTENT_KEEPALIVE, trimmed, e);
+            }
+            this.persistentKeepalive = Optional.of(trimmed);
             return this;
         }
 
