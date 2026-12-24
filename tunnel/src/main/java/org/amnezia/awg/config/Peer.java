@@ -331,9 +331,24 @@ public final class Peer {
             final String trimmed = persistentKeepalive.trim();
             if (trimmed.isEmpty() || trimmed.equalsIgnoreCase("off")) {
                 this.persistentKeepalive = Optional.empty();
-            } else {
-                this.persistentKeepalive = Optional.of(trimmed);
+                return this;
             }
+
+            // Preserve AmneziaWG's supported fixed-value and random-range syntax,
+            // but reject malformed numbers before they reach the native tunnel parser.
+            try {
+                final String[] bounds = trimmed.split("-", -1);
+                if (bounds.length > 2)
+                    throw new NumberFormatException("too many keepalive range bounds");
+                final int minimum = Integer.parseInt(bounds[0].trim());
+                final int maximum = bounds.length == 2
+                        ? Integer.parseInt(bounds[1].trim()) : minimum;
+                if (minimum < 0 || maximum > 65535 || minimum > maximum)
+                    throw new NumberFormatException("keepalive value out of range");
+            } catch (final NumberFormatException e) {
+                throw new BadConfigException(Section.PEER, Location.PERSISTENT_KEEPALIVE, trimmed, e);
+            }
+            this.persistentKeepalive = Optional.of(trimmed);
             return this;
         }
 
