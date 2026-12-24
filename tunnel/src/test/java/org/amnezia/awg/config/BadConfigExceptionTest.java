@@ -14,6 +14,9 @@ import org.junit.BeforeClass;
 import org.junit.Test;
 
 import java.io.IOException;
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.Optional;
 import java.io.InputStream;
 import java.util.HashMap;
 import java.util.Map;
@@ -78,6 +81,34 @@ public class BadConfigExceptionTest {
         } catch (final IOException e) {
             e.printStackTrace();
             fail("IOException thrown during test");
+        }
+    }
+
+    @Test
+    public void accepts_random_persistent_keepalive_range() throws Exception {
+        final String config = "[Interface]\\n"
+                + "PrivateKey = TFlmmEUC7V7VtiDYLKsbP5rySTKLIZq1yn8lMqK83wo=\\n"
+                + "[Peer]\\n"
+                + "PublicKey = vBN7qyUTb5lJtWYJ8LhbPio1Z4RcyBPGnqFBGn6O6Qg=\\n"
+                + "PersistentKeepalive = 25-35\\n";
+        final Config parsed = Config.parse(new ByteArrayInputStream(config.getBytes(StandardCharsets.UTF_8)));
+        assertEquals(Optional.of("25-35"), parsed.getPeers().get(0).getPersistentKeepalive());
+    }
+
+    @Test
+    public void rejects_reversed_persistent_keepalive_range() throws Exception {
+        final String config = "[Interface]\\n"
+                + "PrivateKey = TFlmmEUC7V7VtiDYLKsbP5rySTKLIZq1yn8lMqK83wo=\\n"
+                + "[Peer]\\n"
+                + "PublicKey = vBN7qyUTb5lJtWYJ8LhbPio1Z4RcyBPGnqFBGn6O6Qg=\\n"
+                + "PersistentKeepalive = 35-25\\n";
+        try {
+            Config.parse(new ByteArrayInputStream(config.getBytes(StandardCharsets.UTF_8)));
+            fail("Reversed keepalive ranges must be rejected");
+        } catch (final BadConfigException e) {
+            assertEquals(Reason.INVALID_NUMBER, e.getReason());
+            assertEquals(Location.PERSISTENT_KEEPALIVE, e.getLocation());
+            assertEquals(Section.PEER, e.getSection());
         }
     }
 
