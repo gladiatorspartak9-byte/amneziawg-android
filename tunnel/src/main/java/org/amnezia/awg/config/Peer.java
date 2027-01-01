@@ -269,7 +269,31 @@ public final class Peer {
 
         public Builder parsePersistentKeepalive(final String persistentKeepalive)
                 throws BadConfigException {
-            return setPersistentKeepalive(persistentKeepalive);
+            final String value = persistentKeepalive.trim();
+            if (value.isEmpty() || value.equalsIgnoreCase("off"))
+                return setPersistentKeepalive(value);
+
+            final String[] bounds = value.split("-", -1);
+            if (bounds.length < 1 || bounds.length > 2)
+                throw new BadConfigException(Section.PEER, Location.PERSISTENT_KEEPALIVE,
+                        Reason.INVALID_NUMBER, value);
+
+            final int lower;
+            final int upper;
+            try {
+                lower = Integer.parseInt(bounds[0].trim());
+                upper = bounds.length == 1 ? lower : Integer.parseInt(bounds[1].trim());
+            } catch (final NumberFormatException e) {
+                throw new BadConfigException(Section.PEER, Location.PERSISTENT_KEEPALIVE,
+                        value, e);
+            }
+            if (lower < 0 || lower > 65535 || upper < 0 || upper > 65535)
+                throw new BadConfigException(Section.PEER, Location.PERSISTENT_KEEPALIVE,
+                        Reason.INVALID_VALUE, value);
+            if (upper < lower)
+                throw new BadConfigException(Section.PEER, Location.PERSISTENT_KEEPALIVE,
+                        Reason.INVALID_VALUE, value);
+            return setPersistentKeepalive(value);
         }
 
         public Builder parsePreSharedKey(final String preSharedKey) throws BadConfigException {

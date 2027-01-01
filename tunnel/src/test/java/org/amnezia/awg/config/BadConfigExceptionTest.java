@@ -127,6 +127,16 @@ public class BadConfigExceptionTest {
     }
 
     @Test
+    public void accepts_ordered_PersistentKeepalive_range() {
+        try {
+            final Config config = Config.parse(CONFIG_MAP.get("range-keepalive"));
+            assertEquals("20-30", config.getPeers().get(0).getPersistentKeepalive().get());
+        } catch (final Exception e) {
+            fail("Valid AmneziaWG 3.x keepalive range must parse: " + e);
+        }
+    }
+
+    @Test
     public void throws_correctly_with_SYNTAX_ERROR_reason() {
         try {
             Config.parse(CONFIG_MAP.get("syntax-error"));
