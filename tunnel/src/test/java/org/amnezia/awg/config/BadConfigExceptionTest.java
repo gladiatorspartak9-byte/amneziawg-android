@@ -29,6 +29,7 @@ public class BadConfigExceptionTest {
             "invalid-value",
             "missing-attribute",
             "missing-section",
+            "range-keepalive",
             "syntax-error",
             "unknown-attribute",
             "unknown-section"
